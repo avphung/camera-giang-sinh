@@ -1,0 +1,750 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Camera Giáng Sinh</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@700&family=Be+Vietnam+Pro:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: #050818; color: #fff; font-family: "Be Vietnam Pro", system-ui, sans-serif; overflow: hidden; }
+  #app { display: flex; flex-direction: column; height: 100%; }
+  #stage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+  #cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #video { display: none; }
+  #msg { position: absolute; left: 50%; top: 40%; transform: translate(-50%,-50%); max-width: 90%; text-align: center;
+         background: rgba(0,0,0,.6); padding: 14px 18px; border-radius: 12px; font-size: 15px; line-height: 1.5; display: none; }
+  #count { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none;
+           font-family: "Dancing Script", serif; font-size: min(40vw, 40vh); color: #ffe39a;
+           text-shadow: 0 0 30px rgba(255,200,80,.9), 0 4px 20px #000; opacity: 0; }
+  #count.show { animation: pop 1s ease-out; }
+  @keyframes pop { 0% { opacity: 0; transform: scale(1.6); } 20% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(.8); } }
+  #flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+  #flash.go { animation: flash .6s ease-out; }
+  @keyframes flash { 0% { opacity: .95; } 100% { opacity: 0; } }
+
+  #bar { flex: none; background: linear-gradient(#0b1230, #060a1e); border-top: 1px solid rgba(255,210,120,.25);
+         padding: 8px 10px calc(10px + env(safe-area-inset-bottom)); }
+  #fx { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; margin-bottom: 8px; }
+  .chip { border: 1px solid rgba(255,215,130,.45); background: rgba(255,215,130,.08); color: #ffe7b0; border-radius: 999px;
+          padding: 6px 12px; font: 500 13px "Be Vietnam Pro", sans-serif; cursor: pointer; }
+  .chip.off { opacity: .45; background: transparent; text-decoration: line-through; }
+  #row { display: flex; align-items: center; justify-content: center; gap: 34px; }
+  .round { width: 48px; height: 48px; border-radius: 50%; border: 1px solid rgba(255,255,255,.3); background: rgba(255,255,255,.08);
+           color: #fff; font-size: 22px; cursor: pointer; }
+  #shoot { width: 74px; height: 74px; border-radius: 50%; border: 4px solid #ffd77a; cursor: pointer;
+           background: radial-gradient(circle at 50% 40%, #fff6d8, #e7b54a 70%, #a8741c); box-shadow: 0 0 22px rgba(255,200,90,.6); }
+  #shoot:active { transform: scale(.93); }
+  #shoot:disabled { opacity: .5; }
+
+  #result { position: fixed; inset: 0; background: rgba(3,5,18,.92); display: none; flex-direction: column; align-items: center;
+            justify-content: center; gap: 14px; padding: 16px; z-index: 10; }
+  #result.show { display: flex; }
+  .res-wrap { display: flex; gap: 18px; align-items: center; justify-content: center; max-width: 100%; max-height: calc(100% - 80px); min-height: 0; flex: 0 1 auto; }
+  #result img#photo { min-width: 0; max-width: min(100%, 70vw); max-height: calc(100vh - 120px); object-fit: contain; border-radius: 10px; border: 3px solid #e9c36a; box-shadow: 0 0 40px rgba(255,200,90,.35); }
+  #qrBox { flex: none; width: 220px; text-align: center; }
+  #qr { background: #fff; padding: 10px; border-radius: 12px; display: inline-block; line-height: 0; }
+  #qr:empty { display: none; }
+  #qr img, #qr canvas { width: 180px !important; height: 180px !important; }
+  #qrMsg { margin-top: 10px; font-size: 14px; line-height: 1.45; color: #ffe7b0; }
+  @media (max-aspect-ratio: 1/1) {
+    .res-wrap { flex-direction: column; gap: 10px; }
+    #result img#photo { max-width: 100%; max-height: calc(100vh - 340px); }
+    #qr img, #qr canvas { width: 150px !important; height: 150px !important; }
+  }
+  #result .btns { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+  #lock { position: fixed; inset: 0; z-index: 20; background: rgba(3,5,18,.94); display: flex; align-items: center; justify-content: center; padding: 16px; }
+  #lock[hidden] { display: none; }
+  .lock-box { width: min(380px, 100%); background: #0e1638; border: 1px solid rgba(255,210,120,.35); border-radius: 16px; padding: 22px;
+              display: flex; flex-direction: column; gap: 12px; text-align: center; }
+  .lock-box h2 { font-family: "Dancing Script", serif; font-size: 34px; color: #ffe39a; }
+  .lock-box p { font-size: 14px; line-height: 1.5; color: #dfe3ff; }
+  .lock-box input { padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(255,255,255,.3); background: #060b24; color: #fff; font-size: 16px; }
+  #lockMsg { color: #ffb4a8; min-height: 1.2em; }
+  .btn { border: 0; border-radius: 999px; padding: 12px 22px; font: 700 16px "Be Vietnam Pro", sans-serif; cursor: pointer; text-decoration: none; }
+  .btn.gold { background: linear-gradient(#ffe39a, #d9a23e); color: #3a2400; }
+  .btn.ghost { background: rgba(255,255,255,.12); color: #fff; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <video id="video" playsinline muted autoplay></video>
+    <canvas id="cv"></canvas>
+    <div id="msg"></div>
+    <div id="count"></div>
+    <div id="flash"></div>
+  </div>
+  <div id="bar">
+    <div id="fx">
+      <button class="chip" data-fx="stars">✨ Sao lấp lánh</button>
+      <button class="chip" data-fx="angels">👼 Thiên thần</button>
+      <button class="chip" data-fx="scene">⭐ Hang đá</button>
+      <button class="chip" data-fx="snow">❄ Tuyết</button>
+      <button class="chip" data-fx="text">✍ Chữ</button>
+    </div>
+    <div id="row">
+      <button class="round" id="full" title="Toàn màn hình">⛶</button>
+      <button id="shoot" title="Chụp ảnh (phím Space)"></button>
+      <button class="round" id="flip" title="Đổi camera">🔄</button>
+    </div>
+  </div>
+</div>
+
+<div id="result">
+  <div class="res-wrap">
+    <img id="photo" alt="Ảnh Giáng Sinh">
+    <div id="qrBox">
+      <div id="qr"></div>
+      <div id="qrMsg">Đang lưu ảnh lên Google Drive…</div>
+    </div>
+  </div>
+  <div class="btns">
+    <a class="btn gold" id="save" download="giang-sinh.jpg">⬇ Tải ảnh</a>
+    <button class="btn gold" id="share" hidden>📤 Chia sẻ</button>
+    <button class="btn ghost" id="again">↻ Chụp lại</button>
+  </div>
+</div>
+
+<form id="lock" hidden autocomplete="off">
+  <div class="lock-box">
+    <div style="font-size:40px">🔒</div>
+    <h2>Camera Giáng Sinh</h2>
+    <p>Nhập mật khẩu (do người phụ trách cấp) để ảnh tự lưu lên Google Drive và có mã QR chia sẻ.</p>
+    <input id="lockPw" type="password" placeholder="Mật khẩu" autocomplete="off" enterkeyhint="go">
+    <button type="submit" class="btn gold" id="lockGo">Vào chụp</button>
+    <button type="button" class="btn ghost" id="lockSkip">Chụp không lưu Drive</button>
+    <p id="lockMsg"></p>
+    <a href="admin.html" target="_blank" rel="noopener" style="color:#8fc1ff;font-size:13px">🔑 Người phụ trách: xem / tạo mật khẩu ở trang quản trị</a>
+  </div>
+</form>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+(() => {
+  const stage = document.getElementById('stage');
+  const cv = document.getElementById('cv');
+  const ctx = cv.getContext('2d');
+  const video = document.getElementById('video');
+  const msg = document.getElementById('msg');
+
+  const fx = { stars: true, angels: true, scene: true, snow: true, text: true };
+  let W = 0, H = 0, DPR = 1;
+  let facing = 'user', stream = null, hasVideo = false;
+
+  /* ---------------- Camera ---------------- */
+  async function startCamera() {
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    hasVideo = false;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: facing, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false
+      });
+      video.srcObject = stream;
+      await video.play();
+      hasVideo = true;
+      msg.style.display = 'none';
+    } catch (e) {
+      msg.innerHTML = 'Không mở được camera.<br>Hãy cho phép trình duyệt dùng camera (trang phải mở bằng <b>https</b> hoặc <b>localhost</b>).';
+      msg.style.display = 'block';
+    }
+  }
+
+  /* ---------------- Sizing ---------------- */
+  const scene = document.createElement('canvas');
+  let sceneInfo = { k: 1, ox: 0, h: 0 };
+
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = Math.round(stage.clientWidth * DPR);
+    H = Math.round(stage.clientHeight * DPR);
+    cv.width = W; cv.height = H;
+    buildScene();
+    initParticles();
+  }
+
+  /* ---------------- Sparkle sprite ---------------- */
+  const spark = document.createElement('canvas');
+  (function makeSpark() {
+    const S = 128; spark.width = spark.height = S;
+    const c = spark.getContext('2d'), m = S / 2;
+    const g = c.createRadialGradient(m, m, 0, m, m, m);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.12, 'rgba(255,240,190,.9)');
+    g.addColorStop(0.35, 'rgba(255,210,120,.25)');
+    g.addColorStop(1, 'rgba(255,200,100,0)');
+    c.fillStyle = g; c.fillRect(0, 0, S, S);
+    c.fillStyle = 'rgba(255,250,225,.95)';
+    for (const [w, h] of [[3, m], [m, 3]]) {
+      c.beginPath();
+      c.moveTo(m - w, m); c.lineTo(m, m - h); c.lineTo(m + w, m); c.lineTo(m, m + h); c.closePath();
+      c.fill();
+    }
+  })();
+
+  function drawSpark(x, y, size, alpha) {
+    if (alpha <= 0) return;
+    ctx.globalAlpha = Math.min(1, alpha);
+    ctx.drawImage(spark, x - size / 2, y - size / 2, size, size);
+  }
+
+  /* ---------------- Particles ---------------- */
+  let stars = [], snow = [], trail = [];
+  function initParticles() {
+    const u = Math.min(W, H);
+    stars = Array.from({ length: 70 }, () => ({
+      x: Math.random(), y: Math.random() * 0.75,
+      s: u * (0.02 + Math.random() * 0.045),
+      p: Math.random() * Math.PI * 2, sp: 1.5 + Math.random() * 3
+    }));
+    snow = Array.from({ length: 90 }, () => newFlake(true));
+    trail = [];
+  }
+  function newFlake(anyY) {
+    return {
+      x: Math.random() * W, y: anyY ? Math.random() * H : -10,
+      r: (1 + Math.random() * 2.6) * DPR, v: (0.4 + Math.random() * 1.1) * DPR,
+      p: Math.random() * 6.28, gold: Math.random() < 0.35
+    };
+  }
+
+  /* ---------------- Nativity silhouette scene ---------------- */
+  const INK = '#0a0f26';
+  const GOLD = '#e8bd55';
+
+  function buildScene() {
+    const k = Math.min(W / 1000, H * 0.34 / 300);
+    const sh = Math.ceil(300 * k) + 2;
+    const ox = (W - 1000 * k) / 2;
+    sceneInfo = { k, ox, h: sh };
+    scene.width = W; scene.height = sh;
+    const c = scene.getContext('2d');
+
+    // darken bottom so the scene blends with the camera image
+    const g = c.createLinearGradient(0, 0, 0, sh);
+    g.addColorStop(0, 'rgba(4,8,30,0)');
+    g.addColorStop(0.5, 'rgba(4,8,30,.45)');
+    g.addColorStop(1, 'rgba(4,8,30,.9)');
+    c.fillStyle = g; c.fillRect(0, 0, W, sh);
+
+    c.shadowColor = 'rgba(255,196,90,.95)';
+    c.shadowBlur = Math.max(4, 9 * k);
+    c.fillStyle = INK; c.strokeStyle = INK;
+    c.fillRect(0, 288 * k, W, sh);  // ground across full width
+
+    c.save();
+    c.translate(ox, 0); c.scale(k, k);
+
+    // hill
+    c.beginPath(); c.moveTo(-400, 300); c.lineTo(-400, 290);
+    c.quadraticCurveTo(200, 268, 500, 282); c.quadraticCurveTo(800, 268, 1400, 290); c.lineTo(1400, 300); c.fill();
+
+    // stable
+    c.fillRect(372, 118, 12, 172);
+    c.fillRect(616, 118, 12, 172);
+    c.fillRect(372, 116, 256, 9);
+    c.beginPath();
+    c.moveTo(326, 132); c.lineTo(500, 44); c.lineTo(674, 132); c.lineTo(660, 140);
+    c.lineTo(500, 64); c.lineTo(340, 140); c.closePath(); c.fill();
+
+    // ox & donkey heads peeking inside the stable
+    animal(c, 402, 206, 1, true);
+    animal(c, 598, 206, -1, false);
+
+    // manger
+    c.beginPath(); c.moveTo(452, 250); c.lineTo(548, 250); c.lineTo(534, 272); c.lineTo(466, 272); c.closePath(); c.fill();
+    c.lineWidth = 6;
+    c.beginPath(); c.moveTo(462, 252); c.lineTo(484, 290); c.moveTo(538, 252); c.lineTo(516, 290); c.stroke();
+
+    // shepherds & sheep (left)
+    palm(c, 50, 290, 1.1, 1);
+    sheep(c, 118, 291, 1.0, 1);
+    sheep(c, 178, 290, 0.85, 1);
+    stand(c, 250, 290, 1.15, 1, { crook: true });
+    kneel(c, 328, 290, 1.05, 1, {});
+
+    // Holy family
+    kneel(c, 436, 290, 1.12, 1, { veil: true });
+    stand(c, 572, 290, 1.22, -1, { staff: true });
+
+    // three wise men (right)
+    kneel(c, 676, 290, 1.1, -1, { crown: true, gift: true });
+    bow(c, 758, 290, 1.18, -1, { crown: true, gift: true });
+    stand(c, 845, 290, 1.25, -1, { crown: true, gift: true });
+    palm(c, 950, 290, 1.25, -1);
+
+    c.restore();
+  }
+
+  function local(c, x, g, s, dir, fn) {
+    c.save(); c.translate(x, g); c.scale(s * dir, s); fn(); c.restore();
+  }
+  function crown(c, x, y) {
+    c.save(); c.fillStyle = GOLD;
+    c.beginPath(); c.moveTo(x - 9, y); c.lineTo(x - 9, y - 9); c.lineTo(x - 4.5, y - 4); c.lineTo(x, y - 11);
+    c.lineTo(x + 4.5, y - 4); c.lineTo(x + 9, y - 9); c.lineTo(x + 9, y); c.closePath(); c.fill(); c.restore();
+  }
+  function gift(c, x, y) {
+    c.save(); c.fillStyle = GOLD; c.fillRect(x, y, 12, 10);
+    c.fillStyle = INK; c.fillRect(x + 5, y, 2, 10); c.restore();
+  }
+  function stand(c, x, g, s, dir, o) {
+    local(c, x, g, s, dir, () => {
+      c.beginPath();
+      c.moveTo(-21, 0); c.lineTo(-15, -62); c.quadraticCurveTo(-13, -77, 0, -78);
+      c.quadraticCurveTo(13, -77, 15, -62); c.lineTo(21, 0); c.closePath(); c.fill();
+      c.beginPath(); c.arc(0, -89, 10, 0, Math.PI * 2); c.fill();
+      if (o.staff || o.crook) {
+        c.fillRect(24, -112, 4, 112);
+        c.beginPath(); c.moveTo(10, -66); c.lineTo(27, -62); c.lineTo(27, -55); c.lineTo(10, -56); c.fill();
+      }
+      if (o.crook) { c.lineWidth = 4; c.beginPath(); c.arc(18, -112, 8, 0, Math.PI, true); c.stroke(); }
+      if (o.gift) {
+        c.beginPath(); c.moveTo(8, -66); c.lineTo(22, -62); c.lineTo(22, -56); c.lineTo(8, -56); c.fill();
+        gift(c, 18, -70);
+      }
+      if (o.crown) crown(c, 0, -97);
+    });
+  }
+  function kneel(c, x, g, s, dir, o) {
+    local(c, x, g, s, dir, () => {
+      c.beginPath();
+      c.moveTo(-30, 0);
+      c.quadraticCurveTo(-34, -34, -10, -52);
+      c.quadraticCurveTo(4, -58, 14, -50);
+      c.quadraticCurveTo(24, -44, 28, -36);
+      c.lineTo(20, -30);
+      c.quadraticCurveTo(12, -22, 20, -12);
+      c.quadraticCurveTo(30, -6, 30, 0);
+      c.closePath(); c.fill();
+      c.beginPath(); c.arc(13, -60, 9.5, 0, Math.PI * 2); c.fill();
+      if (o.veil) {
+        c.beginPath(); c.moveTo(6, -71); c.quadraticCurveTo(-16, -68, -24, -36); c.lineTo(-6, -50); c.closePath(); c.fill();
+      }
+      if (o.crown) crown(c, 13, -68);
+      if (o.gift) gift(c, 26, -46);
+    });
+  }
+  function bow(c, x, g, s, dir, o) {
+    local(c, x, g, s, dir, () => {
+      c.beginPath();
+      c.moveTo(-19, 0); c.lineTo(-16, -50); c.quadraticCurveTo(-13, -71, 7, -70);
+      c.quadraticCurveTo(22, -68, 26, -56); c.lineTo(18, -48); c.lineTo(15, -20); c.lineTo(21, 0);
+      c.closePath(); c.fill();
+      c.beginPath(); c.arc(29, -63, 9.5, 0, Math.PI * 2); c.fill();
+      if (o.crown) { c.save(); c.translate(31, -70); c.rotate(0.5); crown(c, 0, 0); c.restore(); }
+      if (o.gift) gift(c, 26, -50);
+    });
+  }
+  function sheep(c, x, g, s, dir) {
+    local(c, x, g, s, dir, () => {
+      c.beginPath(); c.ellipse(0, -17, 19, 11, 0, 0, Math.PI * 2); c.fill();
+      c.beginPath(); c.ellipse(19, -24, 7.5, 5, -0.4, 0, Math.PI * 2); c.fill();
+      c.fillRect(-12, -9, 3.5, 9); c.fillRect(-4, -9, 3.5, 9); c.fillRect(6, -9, 3.5, 9); c.fillRect(12, -9, 3.5, 9);
+    });
+  }
+  function animal(c, x, y, dir, ox) {
+    local(c, x, y, 1, dir, () => {
+      c.beginPath(); c.ellipse(10, 0, 15, 10, 0.35, 0, Math.PI * 2); c.fill();      // head
+      c.beginPath(); c.ellipse(-4, 12, 12, 18, 0.2, 0, Math.PI * 2); c.fill();      // neck
+      if (ox) { c.lineWidth = 3; c.beginPath(); c.moveTo(0, -6); c.quadraticCurveTo(-6, -16, 2, -20); c.stroke(); }
+      else { c.beginPath(); c.ellipse(-2, -14, 3.5, 11, -0.3, 0, Math.PI * 2); c.fill(); }   // donkey ears
+    });
+  }
+  function palm(c, x, g, s, dir) {
+    local(c, x, g, s, dir, () => {
+      c.lineWidth = 7; c.lineCap = 'round';
+      c.beginPath(); c.moveTo(0, 0); c.quadraticCurveTo(-4, -60, 12, -118); c.stroke();
+      for (const a of [-2.8, -2.2, -1.6, -1.0, -0.4, 0.2]) {
+        c.save(); c.translate(12, -118); c.rotate(a);
+        c.beginPath(); c.moveTo(0, 0); c.quadraticCurveTo(25, -14, 50, 8); c.quadraticCurveTo(25, -3, 0, 0); c.fill();
+        c.restore();
+      }
+    });
+  }
+
+  /* ---------------- Angels ---------------- */
+  const angels = [
+    { cx: 0.50, ax: 0.40, cy: 0.24, ay: 0.10, sp: 0.22, ph: 0.0, sz: 1.0 },
+    { cx: 0.28, ax: 0.20, cy: 0.42, ay: 0.12, sp: 0.31, ph: 2.1, sz: 0.85 },
+    { cx: 0.74, ax: 0.20, cy: 0.16, ay: 0.08, sp: 0.27, ph: 4.0, sz: 0.75 }
+  ];
+
+  function drawAngel(x, y, s, dir, flap) {
+    const c = ctx;
+    c.save(); c.translate(x, y); c.scale(s * dir, s);
+    c.globalAlpha = 1;
+
+    // wings
+    for (const side of [-1, 1]) {
+      c.save(); c.scale(side, 1); c.translate(5, -12); c.rotate(-0.25 + flap * 0.45);
+      const wg = c.createLinearGradient(0, 0, 70, -30);
+      wg.addColorStop(0, '#ffffff'); wg.addColorStop(1, '#f3e2b0');
+      c.fillStyle = wg; c.shadowColor = 'rgba(255,230,160,.9)'; c.shadowBlur = 14;
+      c.beginPath(); c.moveTo(0, 0);
+      c.bezierCurveTo(20, -30, 55, -46, 72, -30);
+      c.bezierCurveTo(58, -24, 62, -12, 50, -8);
+      c.bezierCurveTo(44, 0, 36, 8, 22, 10);
+      c.bezierCurveTo(12, 10, 4, 6, 0, 0);
+      c.fill();
+      c.shadowBlur = 0; c.strokeStyle = 'rgba(190,160,100,.55)'; c.lineWidth = 1.2;
+      c.beginPath();
+      c.moveTo(10, -2); c.quadraticCurveTo(35, -20, 60, -27);
+      c.moveTo(12, 3); c.quadraticCurveTo(32, -6, 48, -8);
+      c.moveTo(12, 7); c.quadraticCurveTo(24, 4, 34, 4);
+      c.stroke();
+      c.restore();
+    }
+
+    // robe
+    const rg = c.createLinearGradient(0, -16, 0, 40);
+    rg.addColorStop(0, '#ffffff'); rg.addColorStop(1, '#dcd6ff');
+    c.fillStyle = rg; c.shadowColor = 'rgba(255,240,200,.8)'; c.shadowBlur = 10;
+    c.beginPath();
+    c.moveTo(-8, -15);
+    c.quadraticCurveTo(-14, 10, -24, 38);
+    c.quadraticCurveTo(-16, 33, -8, 39); c.quadraticCurveTo(0, 33, 8, 39); c.quadraticCurveTo(16, 33, 24, 38);
+    c.quadraticCurveTo(14, 10, 8, -15);
+    c.closePath(); c.fill();
+    c.shadowBlur = 0;
+    c.strokeStyle = GOLD; c.lineWidth = 2;
+    c.beginPath(); c.moveTo(-10, 2); c.quadraticCurveTo(0, 5, 10, 2); c.stroke();
+
+    // trumpet
+    c.strokeStyle = '#f2c54e'; c.lineWidth = 2.6;
+    c.beginPath(); c.moveTo(3, -9); c.lineTo(34, -22); c.stroke();
+    c.fillStyle = '#f2c54e';
+    c.beginPath(); c.moveTo(32, -21); c.lineTo(42, -32); c.lineTo(46, -20); c.closePath(); c.fill();
+    c.fillStyle = '#ffffff';
+    c.beginPath(); c.ellipse(4, -8, 4.5, 3.5, 0, 0, Math.PI * 2); c.fill();  // hands
+
+    // head + hair
+    c.fillStyle = '#f7d5b8';
+    c.beginPath(); c.arc(0, -24, 9, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#e9b448';
+    c.beginPath(); c.arc(0, -26, 9.6, Math.PI * 1.02, Math.PI * 1.98); c.fill();
+    for (const [hx, hy] of [[-8, -24], [8, -24], [-5, -32], [5, -32], [0, -34]]) {
+      c.beginPath(); c.arc(hx, hy, 3.6, 0, Math.PI * 2); c.fill();
+    }
+    c.fillStyle = '#e8838a';
+    c.beginPath(); c.arc(3, -20, 1.8, 0, Math.PI * 2); c.fill();
+
+    // halo
+    c.strokeStyle = '#ffd860'; c.lineWidth = 2.6; c.shadowColor = '#ffd860'; c.shadowBlur = 12;
+    c.beginPath(); c.ellipse(0, -40, 11, 3.6, 0, 0, Math.PI * 2); c.stroke();
+    c.restore();
+  }
+
+  /* ---------------- Big star of Bethlehem ---------------- */
+  function bethlehem(t) {
+    const x = W / 2, y = H * 0.085, u = Math.min(W, H);
+    const pulse = 1 + 0.08 * Math.sin(t * 2.2);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    if (fx.scene) {   // soft beam down to the manger
+      const mx = sceneInfo.ox + 500 * sceneInfo.k, my = H - sceneInfo.h + 245 * sceneInfo.k;
+      const bg = ctx.createLinearGradient(x, y, mx, my);
+      bg.addColorStop(0, 'rgba(255,225,150,.20)'); bg.addColorStop(1, 'rgba(255,225,150,.06)');
+      ctx.fillStyle = bg;
+      ctx.beginPath(); ctx.moveTo(x - u * 0.01, y); ctx.lineTo(x + u * 0.01, y);
+      ctx.lineTo(mx + 70 * sceneInfo.k, my); ctx.lineTo(mx - 70 * sceneInfo.k, my); ctx.closePath(); ctx.fill();
+    }
+    drawSpark(x, y, u * 0.42 * pulse, 0.9);
+    ctx.globalAlpha = 1;
+    ctx.translate(x, y); ctx.rotate(t * 0.05);
+    ctx.fillStyle = 'rgba(255,248,220,.95)';
+    for (let i = 0; i < 8; i++) {
+      const len = (i % 2 ? 0.05 : 0.11) * u * pulse, w = u * 0.009;
+      ctx.rotate(Math.PI / 4);
+      ctx.beginPath(); ctx.moveTo(-w, 0); ctx.lineTo(0, -len); ctx.lineTo(w, 0); ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  /* ---------------- Main loop ---------------- */
+  function drawVideo() {
+    if (hasVideo && video.videoWidth) {
+      const vw = video.videoWidth, vh = video.videoHeight;
+      const sc = Math.max(W / vw, H / vh);
+      const dw = vw * sc, dh = vh * sc;
+      ctx.save();
+      if (facing === 'user') { ctx.translate(W, 0); ctx.scale(-1, 1); }
+      ctx.drawImage(video, (W - dw) / 2, (H - dh) / 2, dw, dh);
+      ctx.restore();
+    } else {
+      const g = ctx.createLinearGradient(0, 0, 0, H);
+      g.addColorStop(0, '#0b1240'); g.addColorStop(1, '#1d2a6b');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    }
+    // gentle night tint at the top
+    const tg = ctx.createLinearGradient(0, 0, 0, H * 0.45);
+    tg.addColorStop(0, 'rgba(8,14,50,.45)'); tg.addColorStop(1, 'rgba(8,14,50,0)');
+    ctx.fillStyle = tg; ctx.fillRect(0, 0, W, H * 0.45);
+  }
+
+  function render(ms) {
+    const t = ms / 1000;
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    drawVideo();
+
+    if (fx.snow) {
+      ctx.save();
+      for (const f of snow) {
+        f.y += f.v; f.x += Math.sin(t + f.p) * 0.4 * DPR;
+        if (f.y > H + 10) Object.assign(f, newFlake(false));
+        ctx.globalAlpha = 0.85;
+        ctx.fillStyle = f.gold ? '#ffd877' : '#ffffff';
+        ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    if (fx.stars) {
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      for (const s of stars) {
+        const a = Math.pow(0.5 + 0.5 * Math.sin(t * s.sp + s.p), 3);
+        drawSpark(s.x * W, s.y * H, s.s * (0.6 + 0.6 * a), a);
+      }
+      ctx.restore();
+      bethlehem(t);
+    }
+
+    if (fx.scene) {
+      ctx.globalAlpha = 1;
+      const top = H - sceneInfo.h;
+      ctx.drawImage(scene, 0, top);
+      // glowing Baby Jesus in the manger
+      const k = sceneInfo.k, mx = sceneInfo.ox + 500 * k, my = top + 246 * k;
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      drawSpark(mx, my, 190 * k * (1 + 0.1 * Math.sin(t * 3)), 0.95);
+      ctx.restore();
+      ctx.save();
+      ctx.fillStyle = '#fff4d6'; ctx.shadowColor = '#ffd56a'; ctx.shadowBlur = 20 * k;
+      ctx.beginPath(); ctx.ellipse(mx, my, 22 * k, 8.5 * k, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(mx - 17 * k, my - 5 * k, 7 * k, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+
+    if (fx.angels) {
+      const u = Math.min(W, H) / 520;
+      angels.forEach((a, i) => {
+        const ph = t * a.sp + a.ph;
+        const x = W * (a.cx + a.ax * Math.sin(ph));
+        const y = H * (a.cy + a.ay * Math.sin(2 * ph)) + Math.sin(t * 3 + i) * 6 * DPR;
+        const dir = Math.cos(ph) >= 0 ? 1 : -1;
+        if (Math.random() < 0.6) trail.push({ x: x - dir * 10 * u, y: y + 30 * u * a.sz, life: 1, s: (8 + Math.random() * 14) * u });
+        drawAngel(x, y, u * a.sz, dir, Math.sin(t * 7 + i * 2));
+      });
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      for (const p of trail) { p.life -= 0.02; p.y += 0.6 * DPR; drawSpark(p.x, p.y, p.s * 2, p.life * 0.8); }
+      ctx.restore();
+      trail = trail.filter(p => p.life > 0);
+    }
+
+    if (fx.text) {
+      const fs = Math.min(W * 0.085, H * 0.075);
+      const y = (fx.scene ? H - sceneInfo.h : H) - fs * 0.25;
+      ctx.save();
+      ctx.globalAlpha = 1; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+      ctx.font = `700 ${fs}px "Dancing Script", serif`;
+      const tg = ctx.createLinearGradient(0, y - fs, 0, y);
+      tg.addColorStop(0, '#fff6cf'); tg.addColorStop(1, '#e2a83a');
+      ctx.shadowColor = 'rgba(0,0,0,.7)'; ctx.shadowBlur = fs * 0.18; ctx.shadowOffsetY = fs * 0.04;
+      ctx.fillStyle = tg;
+      ctx.fillText('Mừng Chúa Giáng Sinh', W / 2, y);
+      ctx.font = `500 ${fs * 0.3}px "Be Vietnam Pro", sans-serif`;
+      ctx.fillStyle = '#fff1c8';
+      ctx.fillText('Vinh danh Thiên Chúa trên trời – Bình an dưới thế cho người thiện tâm', W / 2, y - fs * 1.05);
+      ctx.restore();
+    }
+
+    requestAnimationFrame(render);
+  }
+
+  /* ---------------- Capture ---------------- */
+  const shoot = document.getElementById('shoot');
+  const count = document.getElementById('count');
+  const flash = document.getElementById('flash');
+  const result = document.getElementById('result');
+  const photo = document.getElementById('photo');
+  const save = document.getElementById('save');
+  let busy = false, audio;
+
+  function beep(f, d) {
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.frequency.value = f; o.connect(g); g.connect(audio.destination);
+      g.gain.setValueAtTime(0.15, audio.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + d);
+      o.start(); o.stop(audio.currentTime + d);
+    } catch (e) {}
+  }
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+
+  /* ---------------- Google Drive + mã QR ----------------
+     Apps Script RIÊNG của camera (config.js → CGS.EXEC), cài đặt lưu ở khoá 'cgs.settings'.
+     Ảnh gửi lên Apps Script → Drive; QR mở <APP>v/#<mã>, ai quét chỉ thấy đúng ảnh đó. */
+  const GD_EXEC = (window.CGS && CGS.EXEC) || '';
+  const VIEW_BASE = ((window.CGS && CGS.APP) || '') + 'v/';
+  const readSettings = () => { try { return JSON.parse(localStorage.getItem('cgs.settings') || '{}'); } catch (e) { return {}; } };
+  const writeSettings = (patch) => { try { localStorage.setItem('cgs.settings', JSON.stringify({ ...readSettings(), ...patch })); } catch (e) {} };
+  const gdUrl = () => (readSettings().gdUrl || '').trim();
+  let skipDrive = false;
+
+  function photoCode() {
+    const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+    return Array.from(crypto.getRandomValues(new Uint8Array(10)), b => abc[b % abc.length]).join('');
+  }
+  function viewName(d) {
+    const p = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}.${p(d.getMinutes())}.${p(d.getSeconds())}`;
+  }
+  function makeQR(el, text, size) {
+    el.innerHTML = '';
+    if (!window.QRCode) return null;
+    new QRCode(el, { text, width: size, height: size, colorDark: '#000', colorLight: '#fff', correctLevel: QRCode.CorrectLevel.L });
+    return el.querySelector('canvas');
+  }
+  async function gdUpload(dataUrl, name) {
+    const ctl = new AbortController(); setTimeout(() => ctl.abort(), 60000);
+    const r = await fetch(gdUrl(), {
+      method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ name, data: dataUrl.slice(dataUrl.indexOf(',') + 1), folder: (readSettings().unit || '').trim() })
+    }).catch(() => { throw new Error('không kết nối được Google Drive (kiểm tra Internet)'); });
+    const j = await r.json().catch(() => null);
+    if (!j) throw new Error('Google Drive không trả lời');
+    if (!j.ok) throw new Error(j.error || 'Google Drive báo lỗi');
+  }
+
+  const lock = document.getElementById('lock');
+  function showLock() { lock.hidden = false; setTimeout(() => document.getElementById('lockPw').focus(), 50); }
+  document.getElementById('lockPw').addEventListener('keydown', e => e.stopPropagation());
+  document.getElementById('lockSkip').onclick = () => { skipDrive = true; lock.hidden = true; };
+  lock.addEventListener('submit', e => { e.preventDefault(); tryUnlock(); });
+  async function tryUnlock() {
+    const pw = document.getElementById('lockPw').value.trim(), m = document.getElementById('lockMsg'), btn = document.getElementById('lockGo');
+    if (!pw) { m.textContent = 'Chưa nhập mật khẩu.'; return; }
+    if (!GD_EXEC) { m.textContent = 'Chưa cài Apps Script (config.js) — tạm thời bấm "Chụp không lưu Drive".'; return; }
+    btn.disabled = true; m.textContent = 'Đang kiểm tra…';
+    const ask = async url => ({ url, j: await fetch(url, { cache: 'no-store' }).then(r => r.json()).catch(() => null) });
+    try {
+      let res = await ask(GD_EXEC + '?u=' + encodeURIComponent(pw));
+      if (!(res.j && res.j.ok)) res = await ask(GD_EXEC + '?k=' + encodeURIComponent(pw));
+      if (res.j && res.j.ok) {
+        writeSettings({ gdUrl: res.url, unit: res.j.unit || '' });
+        lock.hidden = true; document.getElementById('lockPw').value = ''; m.textContent = '';
+      } else m.textContent = res.j ? '✗ Sai mật khẩu (hoặc đơn vị đã bị khoá).' : '✗ Không kiểm tra được — xem lại Internet.';
+    } finally { btn.disabled = false; }
+  }
+
+  // link riêng của đơn vị (từ trang admin): …/camera-giang-sinh/#ma=<mật khẩu> → tự vào, rồi xoá mã khỏi thanh địa chỉ
+  const linkCode = (new URLSearchParams(location.hash.slice(1)).get('ma') || new URLSearchParams(location.search).get('ma') || '').trim();
+  if (linkCode) history.replaceState(null, '', location.pathname);
+  if (linkCode && gdUrl() !== GD_EXEC + '?u=' + encodeURIComponent(linkCode)) {
+    showLock(); document.getElementById('lockPw').value = linkCode; tryUnlock();
+  } else if (!gdUrl()) showLock();
+  else if (!gdUrl().startsWith(GD_EXEC + '?')) { writeSettings({ gdUrl: '' }); showLock(); } // Apps Script đã đổi → đăng nhập lại
+
+  /** in mã QR nhỏ + giờ chụp lên góc trên bên phải ảnh */
+  function stampQR(c2, url, d) {
+    const tmp = document.createElement('div');
+    const q = makeQR(tmp, url, 360);
+    if (!q) return;
+    const x = c2.getContext('2d'), s = Math.round(Math.min(c2.width, c2.height) * 0.16), pad = Math.round(s * 0.08);
+    const bx = c2.width - s - pad * 3, by = pad * 2;
+    x.fillStyle = '#fff'; x.shadowColor = 'rgba(0,0,0,.4)'; x.shadowBlur = pad * 2;
+    x.fillRect(bx - pad, by - pad, s + pad * 2, s + pad * 2 + s * 0.17);
+    x.shadowBlur = 0; x.imageSmoothingEnabled = false;
+    x.drawImage(q, bx, by, s, s);
+    const p = n => String(n).padStart(2, '0');
+    x.fillStyle = '#7a1d1d'; x.textAlign = 'center'; x.font = `700 ${Math.round(s * 0.11)}px "Be Vietnam Pro", sans-serif`;
+    x.fillText(`Quét để lấy ảnh · ${p(d.getHours())}:${p(d.getMinutes())}`, bx + s / 2, by + s + s * 0.12);
+  }
+
+  async function capture() {
+    if (busy) return;
+    if (!gdUrl() && !skipDrive) { showLock(); return; }
+    busy = true; shoot.disabled = true;
+    for (const n of [3, 2, 1]) {
+      count.textContent = n;
+      count.classList.remove('show'); void count.offsetWidth; count.classList.add('show');
+      beep(880, 0.15);
+      await wait(1000);
+    }
+    count.classList.remove('show');
+    beep(1320, 0.35);
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    // chụp khung hình hiện tại ra canvas riêng
+    const c2 = document.createElement('canvas');
+    c2.width = W; c2.height = H; c2.getContext('2d').drawImage(cv, 0, 0);
+    flash.classList.remove('go'); void flash.offsetWidth; flash.classList.add('go');
+
+    const d = new Date(), p = n => String(n).padStart(2, '0');
+    const useDrive = !!gdUrl() && !skipDrive;
+    const code = useDrive ? photoCode() : '';
+    const link = code ? VIEW_BASE + '#' + code : '';
+    if (link) stampQR(c2, link, d);
+    const url = c2.toDataURL('image/jpeg', 0.92);
+    photo.src = url;
+    save.href = url;
+    save.download = `giang-sinh-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.jpg`;
+    lastShot = { url, name: save.download, link };
+    shareBtn.hidden = !navigator.share;
+
+    const qrEl = document.getElementById('qr'), qrMsg = document.getElementById('qrMsg');
+    qrEl.innerHTML = '';
+    document.getElementById('qrBox').hidden = !useDrive;
+    await wait(350);
+    result.classList.add('show');
+    busy = false; shoot.disabled = false;
+
+    if (useDrive) {
+      qrMsg.textContent = 'Đang lưu ảnh lên Google Drive…';
+      try {
+        await gdUpload(url, viewName(d) + ' ' + code);
+        if (photo.src === url) { makeQR(qrEl, link, 360); qrMsg.innerHTML = '📱 Quét mã để lấy ảnh<br>và gửi cho bạn bè'; }
+      } catch (e) {
+        if (photo.src === url) qrMsg.textContent = '✗ Không lưu được lên Drive: ' + e.message + '. Hãy bấm "Tải ảnh".';
+      }
+    }
+  }
+
+  const shareBtn = document.getElementById('share');
+  let lastShot = null;
+  shareBtn.onclick = async () => {
+    if (!lastShot) return;
+    try {
+      const blob = await (await fetch(lastShot.url)).blob();
+      const file = new File([blob], lastShot.name, { type: 'image/jpeg' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file], title: 'Mừng Chúa Giáng Sinh' });
+      else await navigator.share({ title: 'Mừng Chúa Giáng Sinh', url: lastShot.link || location.href });
+    } catch (e) { /* người dùng huỷ */ }
+  };
+
+  shoot.onclick = capture;
+  document.getElementById('again').onclick = () => result.classList.remove('show');
+  document.addEventListener('keydown', e => {
+    if (e.code === 'Space' || e.code === 'Enter') {
+      e.preventDefault();
+      if (result.classList.contains('show')) result.classList.remove('show'); else capture();
+    }
+  });
+  document.getElementById('flip').onclick = () => { facing = facing === 'user' ? 'environment' : 'user'; startCamera(); };
+  document.getElementById('full').onclick = () => {
+    if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.();
+  };
+  document.querySelectorAll('.chip').forEach(b => b.onclick = () => {
+    fx[b.dataset.fx] = !fx[b.dataset.fx];
+    b.classList.toggle('off', !fx[b.dataset.fx]);
+  });
+
+  window.addEventListener('resize', resize);
+  resize();
+  startCamera();
+  requestAnimationFrame(render);
+})();
+</script>
+</body>
+</html>
