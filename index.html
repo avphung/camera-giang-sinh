@@ -9,10 +9,16 @@
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { height: 100%; background: #050818; color: #fff; font-family: "Be Vietnam Pro", system-ui, sans-serif; overflow: hidden; }
-  #app { display: flex; flex-direction: column; height: 100%; }
+  html, body { overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  #app { display: flex; flex-direction: column; height: 100%; height: 100dvh; }
   #stage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
   #cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-  #video { display: none; }
+  /* video ẩn nhưng vẫn chạy (iPhone dừng giải mã video display:none) */
+  #video { position: absolute; left: 0; top: 0; width: 2px; height: 2px; opacity: 0; pointer-events: none; }
+  #hint { position: absolute; left: 50%; top: calc(10px + env(safe-area-inset-top)); transform: translateX(-50%); max-width: 92%;
+          background: rgba(5,8,30,.7); border: 1px solid rgba(255,215,130,.45); color: #ffe7b0; border-radius: 999px;
+          padding: 7px 14px; font-size: 13px; text-align: center; pointer-events: none; transition: opacity .5s; white-space: nowrap; }
+  #hint.hide { opacity: 0; }
   #msg { position: absolute; left: 50%; top: 40%; transform: translate(-50%,-50%); max-width: 90%; text-align: center;
          background: rgba(0,0,0,.6); padding: 14px 18px; border-radius: 12px; font-size: 15px; line-height: 1.5; display: none; }
   #count { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none;
@@ -28,7 +34,17 @@
          padding: 8px 10px calc(10px + env(safe-area-inset-bottom)); }
   #fx { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; margin-bottom: 8px; }
   .chip { border: 1px solid rgba(255,215,130,.45); background: rgba(255,215,130,.08); color: #ffe7b0; border-radius: 999px;
-          padding: 6px 12px; font: 500 13px "Be Vietnam Pro", sans-serif; cursor: pointer; }
+          padding: 6px 12px; font: 500 13px "Be Vietnam Pro", sans-serif; cursor: pointer; flex: none; white-space: nowrap; }
+  /* điện thoại: 1 hàng nút hiệu ứng vuốt ngang, nút chụp gọn hơn */
+  @media (max-width: 600px) {
+    #bar { padding: 6px 8px calc(8px + env(safe-area-inset-bottom)); }
+    #fx { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; margin-bottom: 6px; padding-bottom: 2px; }
+    #fx::-webkit-scrollbar { display: none; }
+    .chip { padding: 5px 10px; font-size: 12px; }
+    #row { gap: 40px; }
+    #shoot { width: 64px !important; height: 64px !important; }
+    .round { width: 44px; height: 44px; font-size: 20px; }
+  }
   .chip.off { opacity: .45; background: transparent; text-decoration: line-through; }
   #row { display: flex; align-items: center; justify-content: center; gap: 34px; }
   .round { width: 48px; height: 48px; border-radius: 50%; border: 1px solid rgba(255,255,255,.3); background: rgba(255,255,255,.08);
@@ -73,11 +89,13 @@
     <video id="video" playsinline muted autoplay></video>
     <canvas id="cv"></canvas>
     <div id="msg"></div>
+    <div id="hint" class="hide">✋ Giơ lòng bàn tay lên — hang đá sẽ hiện trên tay bạn</div>
     <div id="count"></div>
     <div id="flash"></div>
   </div>
   <div id="bar">
     <div id="fx">
+      <button class="chip" data-fx="hand">✋ Hang đá trên tay</button>
       <button class="chip" data-fx="stars">✨ Sao lấp lánh</button>
       <button class="chip" data-fx="angels">👼 Thiên thần</button>
       <button class="chip" data-fx="scene">⭐ Hang đá</button>
@@ -129,7 +147,8 @@
   const video = document.getElementById('video');
   const msg = document.getElementById('msg');
 
-  const fx = { stars: true, angels: true, scene: true, snow: true, text: true };
+  const fx = { hand: true, stars: true, angels: true, scene: true, snow: true, text: true };
+  const hintEl = document.getElementById('hint');
   let W = 0, H = 0, DPR = 1;
   let facing = 'user', stream = null, hasVideo = false;
 
@@ -145,6 +164,7 @@
       await video.play();
       hasVideo = true;
       msg.style.display = 'none';
+      initHands();
     } catch (e) {
       msg.innerHTML = 'Không mở được camera.<br>Hãy cho phép trình duyệt dùng camera (trang phải mở bằng <b>https</b> hoặc <b>localhost</b>).';
       msg.style.display = 'block';
@@ -240,6 +260,29 @@
     c.beginPath(); c.moveTo(-400, 300); c.lineTo(-400, 290);
     c.quadraticCurveTo(200, 268, 500, 282); c.quadraticCurveTo(800, 268, 1400, 290); c.lineTo(1400, 300); c.fill();
 
+    drawNativity(c, false);
+    c.restore();
+    buildMini();
+  }
+
+  /* hang đá nhỏ đặt trên bàn tay: phần giữa cảnh (x 195..805), nền trong suốt */
+  const mini = document.createElement('canvas');
+  const MINI = { x0: 195, x1: 805, y0: 36, y1: 304, s: 0.9 };
+  function buildMini() {
+    const s = MINI.s * DPR;
+    mini.width = Math.ceil((MINI.x1 - MINI.x0) * s); mini.height = Math.ceil((MINI.y1 - MINI.y0) * s);
+    const c = mini.getContext('2d');
+    c.clearRect(0, 0, mini.width, mini.height);
+    c.save(); c.scale(s, s); c.translate(-MINI.x0, -MINI.y0);
+    // ụ đất nhỏ dưới hang đá
+    c.shadowColor = 'rgba(255,196,90,.95)'; c.shadowBlur = 10 * DPR;
+    c.fillStyle = INK; c.strokeStyle = INK;
+    c.beginPath(); c.ellipse(500, 292, 300, 12, 0, 0, Math.PI * 2); c.fill();
+    drawNativity(c, true);
+    c.restore();
+  }
+
+  function drawNativity(c, small) {
     // stable
     c.fillRect(372, 118, 12, 172);
     c.fillRect(616, 118, 12, 172);
@@ -258,9 +301,11 @@
     c.beginPath(); c.moveTo(462, 252); c.lineTo(484, 290); c.moveTo(538, 252); c.lineTo(516, 290); c.stroke();
 
     // shepherds & sheep (left)
-    palm(c, 50, 290, 1.1, 1);
-    sheep(c, 118, 291, 1.0, 1);
-    sheep(c, 178, 290, 0.85, 1);
+    if (!small) {
+      palm(c, 50, 290, 1.1, 1);
+      sheep(c, 118, 291, 1.0, 1);
+      sheep(c, 178, 290, 0.85, 1);
+    }
     stand(c, 250, 290, 1.15, 1, { crook: true });
     kneel(c, 328, 290, 1.05, 1, {});
 
@@ -271,10 +316,10 @@
     // three wise men (right)
     kneel(c, 676, 290, 1.1, -1, { crown: true, gift: true });
     bow(c, 758, 290, 1.18, -1, { crown: true, gift: true });
-    stand(c, 845, 290, 1.25, -1, { crown: true, gift: true });
-    palm(c, 950, 290, 1.25, -1);
-
-    c.restore();
+    if (!small) {
+      stand(c, 845, 290, 1.25, -1, { crown: true, gift: true });
+      palm(c, 950, 290, 1.25, -1);
+    }
   }
 
   function local(c, x, g, s, dir, fn) {
@@ -436,26 +481,108 @@
     c.restore();
   }
 
-  /* ---------------- Big star of Bethlehem ---------------- */
-  function bethlehem(t) {
+  /* ---------------- Nhận diện bàn tay (MediaPipe Hand Landmarker) ----------------
+     Thấy bàn tay → hang đá nhỏ đứng trên lòng bàn tay và đi theo tay; hang đá dưới đáy mờ đi. */
+  const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+  const HAND_MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+  const hand = { on: false, a: 0, x: 0, y: 0, s: 0, seen: 0, lastOn: 0 };
+  let landmarker = null, handLoading = false, lastDetect = 0;
+
+  async function initHands() {
+    if (landmarker || handLoading) return;
+    handLoading = true;
+    try {
+      const v = await import(MP + '/vision_bundle.mjs');
+      const files = await v.FilesetResolver.forVisionTasks(MP + '/wasm');
+      const opts = d => ({
+        baseOptions: { modelAssetPath: HAND_MODEL, delegate: d }, runningMode: 'VIDEO', numHands: 1,
+        minHandDetectionConfidence: 0.5, minHandPresenceConfidence: 0.5, minTrackingConfidence: 0.5
+      });
+      try { landmarker = await v.HandLandmarker.createFromOptions(files, opts('GPU')); }
+      catch (e) { landmarker = await v.HandLandmarker.createFromOptions(files, opts('CPU')); }
+      hand.lastOn = performance.now();
+    } catch (e) { console.warn('Không tải được nhận diện bàn tay', e); }
+    finally { handLoading = false; }
+  }
+
+  window.CGS_DEBUG = { hand, initHands, ready: () => !!landmarker };   // để kiểm tra khi không có camera
+
+  function updateHand(now) {
+    if (fx.hand && landmarker && hasVideo && video.videoWidth && video.readyState >= 2 && now - lastDetect > 45) {
+      lastDetect = now;
+      let r = null;
+      try { r = landmarker.detectForVideo(video, now); } catch (e) { r = null; }
+      const lm = r && r.landmarks && r.landmarks[0];
+      if (lm) {
+        const vw = video.videoWidth, vh = video.videoHeight, sc = Math.max(W / vw, H / vh);
+        const dw = vw * sc, dh = vh * sc, ox = (W - dw) / 2, oy = (H - dh) / 2;
+        const P = i => ({ x: facing === 'user' ? W - (ox + lm[i].x * dw) : ox + lm[i].x * dw, y: oy + lm[i].y * dh });
+        let cx = 0, cy = 0;
+        for (const i of [0, 5, 9, 13, 17]) { const p = P(i); cx += p.x / 5; cy += p.y / 5; }
+        const w0 = P(0), m9 = P(9), i5 = P(5), p17 = P(17);
+        const size = Math.max(Math.hypot(w0.x - m9.x, w0.y - m9.y), Math.hypot(i5.x - p17.x, i5.y - p17.y) * 1.3);
+        const k = hand.seen ? 0.45 : 1;   // làm mượt, lần đầu thì nhảy thẳng tới tay
+        hand.x += (cx - hand.x) * k; hand.y += (cy - hand.y) * k; hand.s += (size - hand.s) * k;
+        hand.seen = now;
+      }
+    }
+    hand.on = !!(fx.hand && hand.seen && now - hand.seen < 400);
+    if (hand.on) hand.lastOn = now;
+    else if (hand.seen && now - hand.seen > 1500) hand.seen = 0;
+    hand.a += ((hand.on ? 1 : 0) - hand.a) * 0.15;
+    if (Math.abs((hand.on ? 1 : 0) - hand.a) < 0.02) hand.a = hand.on ? 1 : 0;
+    hintEl.classList.toggle('hide', !(fx.hand && landmarker && hasVideo && !hand.on && now - hand.lastOn > 2500));
+  }
+
+  /** vị trí hang đá trên tay (px): khung ảnh + máng cỏ */
+  function handScene() {
+    const sw = Math.min(hand.s * 3.1, W * 0.96), u = sw / (MINI.x1 - MINI.x0);
+    const sh = (MINI.y1 - MINI.y0) * u;
+    const groundY = hand.y + hand.s * 0.12;               // chân hang đá đặt ở giữa lòng bàn tay
+    const left = hand.x - sw / 2, top = groundY - (292 - MINI.y0) * u;
+    return { left, top, sw, sh, u, mx: left + (500 - MINI.x0) * u, my: top + (246 - MINI.y0) * u, ground: groundY };
+  }
+
+  function drawBaby(mx, my, k, t) {
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    drawSpark(mx, my, 190 * k * (1 + 0.1 * Math.sin(t * 3)), 0.95 * ctx.globalAlpha);
+    ctx.restore();
+    ctx.save();
+    ctx.fillStyle = '#fff4d6'; ctx.shadowColor = '#ffd56a'; ctx.shadowBlur = 20 * k;
+    ctx.beginPath(); ctx.ellipse(mx, my, 22 * k, 8.5 * k, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(mx - 17 * k, my - 5 * k, 7 * k, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  /* ---------------- Big star of Bethlehem (đứng yên) + luồng sáng chiếu tới hang đá ---------------- */
+  let beam = [];
+  function bethlehem(t, target) {
     const x = W / 2, y = H * 0.085, u = Math.min(W, H);
-    const pulse = 1 + 0.08 * Math.sin(t * 2.2);
+    const pulse = 1 + 0.06 * Math.sin(t * 2.2);
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    if (fx.scene) {   // soft beam down to the manger
-      const mx = sceneInfo.ox + 500 * sceneInfo.k, my = H - sceneInfo.h + 245 * sceneInfo.k;
+    if (target) {
+      const { x: mx, y: my, w } = target;
       const bg = ctx.createLinearGradient(x, y, mx, my);
-      bg.addColorStop(0, 'rgba(255,225,150,.20)'); bg.addColorStop(1, 'rgba(255,225,150,.06)');
+      bg.addColorStop(0, `rgba(255,225,150,${0.26 * target.a})`); bg.addColorStop(1, `rgba(255,225,150,${0.1 * target.a})`);
       ctx.fillStyle = bg;
-      ctx.beginPath(); ctx.moveTo(x - u * 0.01, y); ctx.lineTo(x + u * 0.01, y);
-      ctx.lineTo(mx + 70 * sceneInfo.k, my); ctx.lineTo(mx - 70 * sceneInfo.k, my); ctx.closePath(); ctx.fill();
-    }
+      ctx.beginPath(); ctx.moveTo(x - u * 0.012, y); ctx.lineTo(x + u * 0.012, y);
+      ctx.lineTo(mx + w / 2, my); ctx.lineTo(mx - w / 2, my); ctx.closePath(); ctx.fill();
+      // hạt sáng chạy dọc luồng sáng từ ngôi sao xuống hang đá
+      if (Math.random() < 0.7) beam.push({ p: 0, o: Math.random() - 0.5, s: 0.6 + Math.random() * 0.8 });
+      for (const b of beam) {
+        b.p += 0.018;
+        const px = x + (mx - x) * b.p + b.o * w * b.p, py = y + (my - y) * b.p;
+        drawSpark(px, py, u * 0.035 * b.s, Math.sin(Math.PI * b.p) * target.a);
+      }
+      beam = beam.filter(b => b.p < 1);
+    } else beam = [];
     drawSpark(x, y, u * 0.42 * pulse, 0.9);
     ctx.globalAlpha = 1;
-    ctx.translate(x, y); ctx.rotate(t * 0.05);
+    ctx.translate(x, y);
     ctx.fillStyle = 'rgba(255,248,220,.95)';
     for (let i = 0; i < 8; i++) {
-      const len = (i % 2 ? 0.05 : 0.11) * u * pulse, w = u * 0.009;
+      const len = (i % 2 ? 0.05 : 0.11) * u, w = u * 0.009;
       ctx.rotate(Math.PI / 4);
       ctx.beginPath(); ctx.moveTo(-w, 0); ctx.lineTo(0, -len); ctx.lineTo(w, 0); ctx.closePath(); ctx.fill();
     }
@@ -487,6 +614,10 @@
     const t = ms / 1000;
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
     drawVideo();
+    updateHand(ms);
+    const ha = hand.a > 0.02 ? hand.a : 0;
+    const hs = ha ? handScene() : null;
+    const bottomA = fx.scene ? 1 - ha : 0;                    // hang đá dưới đáy mờ dần khi có bàn tay
 
     if (fx.snow) {
       ctx.save();
@@ -507,22 +638,40 @@
         drawSpark(s.x * W, s.y * H, s.s * (0.6 + 0.6 * a), a);
       }
       ctx.restore();
-      bethlehem(t);
+      // ánh sao hướng về hang đá đang hiện (trên tay hoặc dưới đáy), chuyển mượt giữa hai chỗ
+      const k = sceneInfo.k, bx = sceneInfo.ox + 500 * k, by = H - sceneInfo.h + 245 * k;
+      let target = null;
+      if (hs && fx.scene) target = { x: bx + (hs.mx - bx) * ha, y: by + (hs.my - by) * ha, w: 140 * k + (hs.sw * 0.55 - 140 * k) * ha, a: 1 };
+      else if (hs) target = { x: hs.mx, y: hs.my, w: hs.sw * 0.55, a: ha };
+      else if (fx.scene) target = { x: bx, y: by, w: 140 * k, a: 1 };
+      bethlehem(t, target);
     }
 
-    if (fx.scene) {
-      ctx.globalAlpha = 1;
+    if (bottomA > 0.01) {
+      ctx.globalAlpha = bottomA;
       const top = H - sceneInfo.h;
       ctx.drawImage(scene, 0, top);
-      // glowing Baby Jesus in the manger
-      const k = sceneInfo.k, mx = sceneInfo.ox + 500 * k, my = top + 246 * k;
-      ctx.save(); ctx.globalCompositeOperation = 'lighter';
-      drawSpark(mx, my, 190 * k * (1 + 0.1 * Math.sin(t * 3)), 0.95);
-      ctx.restore();
+      const k = sceneInfo.k;
+      drawBaby(sceneInfo.ox + 500 * k, top + 246 * k, k, t);   // Chúa Hài Đồng phát sáng
+      ctx.globalAlpha = 1;
+    }
+
+    if (hs) {
       ctx.save();
-      ctx.fillStyle = '#fff4d6'; ctx.shadowColor = '#ffd56a'; ctx.shadowBlur = 20 * k;
-      ctx.beginPath(); ctx.ellipse(mx, my, 22 * k, 8.5 * k, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.arc(mx - 17 * k, my - 5 * k, 7 * k, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = ha;
+      ctx.globalCompositeOperation = 'lighter';
+      drawSpark(hs.mx, hs.ground, hs.sw * 0.9, 0.55 * ha);         // vầng sáng vàng dưới hang đá
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = ha;
+      ctx.drawImage(mini, hs.left, hs.top, hs.sw, hs.sh);
+      drawBaby(hs.mx, hs.my, hs.u, t);
+      ctx.restore();
+      // vài đốm kim tuyến quanh hang đá
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < 6; i++) {
+        const a = t * 0.8 + i * 1.047, r = hs.sw * (0.42 + 0.06 * Math.sin(t * 2 + i));
+        drawSpark(hs.mx + Math.cos(a) * r, hs.my - hs.sh * 0.35 + Math.sin(a) * r * 0.35, hs.sw * 0.07, ha * (0.5 + 0.5 * Math.sin(t * 4 + i)));
+      }
       ctx.restore();
     }
 
@@ -544,7 +693,7 @@
 
     if (fx.text) {
       const fs = Math.min(W * 0.085, H * 0.075);
-      const y = (fx.scene ? H - sceneInfo.h : H) - fs * 0.25;
+      const y = H - sceneInfo.h * bottomA - fs * (0.25 + 0.3 * (1 - bottomA));
       ctx.save();
       ctx.globalAlpha = 1; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
       ctx.font = `700 ${fs}px "Dancing Script", serif`;
@@ -553,9 +702,14 @@
       ctx.shadowColor = 'rgba(0,0,0,.7)'; ctx.shadowBlur = fs * 0.18; ctx.shadowOffsetY = fs * 0.04;
       ctx.fillStyle = tg;
       ctx.fillText('Mừng Chúa Giáng Sinh', W / 2, y);
-      ctx.font = `500 ${fs * 0.3}px "Be Vietnam Pro", sans-serif`;
+      // câu nhỏ: thu cỡ chữ cho vừa bề ngang (màn hình điện thoại dọc)
+      const sub = 'Vinh danh Thiên Chúa trên trời – Bình an dưới thế cho người thiện tâm';
+      let ss = fs * 0.3;
+      ctx.font = `500 ${ss}px "Be Vietnam Pro", sans-serif`;
+      const sw = ctx.measureText(sub).width;
+      if (sw > W * 0.94) { ss *= W * 0.94 / sw; ctx.font = `500 ${ss}px "Be Vietnam Pro", sans-serif`; }
       ctx.fillStyle = '#fff1c8';
-      ctx.fillText('Vinh danh Thiên Chúa trên trời – Bình an dưới thế cho người thiện tâm', W / 2, y - fs * 1.05);
+      ctx.fillText(sub, W / 2, y - fs * 1.05);
       ctx.restore();
     }
 
