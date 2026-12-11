@@ -70,6 +70,18 @@
     #qr img, #qr canvas { width: 150px !important; height: 150px !important; }
   }
   #result .btns { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+  #picker { position: fixed; inset: 0; z-index: 15; background: rgba(3,5,18,.55); display: flex; align-items: flex-end; justify-content: center; }
+  #picker[hidden] { display: none; }
+  .sheet { width: min(720px, 100%); max-height: 78vh; overflow-y: auto; background: #0e1638; border: 1px solid rgba(255,210,120,.35);
+           border-radius: 18px 18px 0 0; padding: 12px 12px calc(14px + env(safe-area-inset-bottom)); }
+  .sheet-head { display: flex; justify-content: space-between; align-items: center; color: #ffe39a; font-size: 17px; padding: 2px 4px 10px; }
+  .sheet-head button { background: none; border: 0; color: #fff; font-size: 22px; cursor: pointer; padding: 0 6px; }
+  #pickGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  @media (max-width: 600px) { #pickGrid { grid-template-columns: 1fr 1fr; } }
+  .pcard { background: #0a1030; border: 2px solid rgba(255,255,255,.12); border-radius: 12px; padding: 0 0 8px; overflow: hidden;
+           color: #ffe7b0; font: 500 13px "Be Vietnam Pro", sans-serif; cursor: pointer; display: flex; flex-direction: column; gap: 6px; }
+  .pcard canvas { width: 100%; aspect-ratio: 4 / 3; display: block; }
+  .pcard.sel { border-color: #ffd77a; box-shadow: 0 0 14px rgba(255,200,90,.45); }
   #lock { position: fixed; inset: 0; z-index: 20; background: rgba(3,5,18,.94); display: flex; align-items: center; justify-content: center; padding: 16px; }
   #lock[hidden] { display: none; }
   .lock-box { width: min(380px, 100%); background: #0e1638; border: 1px solid rgba(255,210,120,.35); border-radius: 16px; padding: 22px;
@@ -89,21 +101,21 @@
     <video id="video" playsinline muted autoplay></video>
     <canvas id="cv"></canvas>
     <div id="msg"></div>
-    <div id="hint" class="hide">✋ Giơ lòng bàn tay lên — hang đá sẽ hiện trên tay bạn</div>
+    <div id="hint" class="hide">✋ Giơ lòng bàn tay lên trước camera nhé!</div>
     <div id="count"></div>
     <div id="flash"></div>
   </div>
   <div id="bar">
     <div id="fx">
-      <button class="chip" data-fx="hand">✋ Hang đá trên tay</button>
+      <button class="chip" data-fx="hand">✋ Trên bàn tay</button>
       <button class="chip" data-fx="stars">✨ Sao lấp lánh</button>
       <button class="chip" data-fx="angels">👼 Thiên thần</button>
-      <button class="chip" data-fx="scene">⭐ Hang đá</button>
-      <button class="chip" data-fx="snow">❄ Tuyết</button>
+      <button class="chip" data-fx="scene">🏠 Cảnh dưới</button>
+      <button class="chip" data-fx="snow">❄ Hạt bay</button>
       <button class="chip" data-fx="text">✍ Chữ</button>
     </div>
     <div id="row">
-      <button class="round" id="full" title="Toàn màn hình">⛶</button>
+      <button class="round" id="pick" title="Chọn kiểu">🎨</button>
       <button id="shoot" title="Chụp ảnh (phím Space)"></button>
       <button class="round" id="flip" title="Đổi camera">🔄</button>
     </div>
@@ -125,6 +137,13 @@
   </div>
 </div>
 
+<div id="picker" hidden>
+  <div class="sheet">
+    <div class="sheet-head"><b>🎨 Chọn kiểu</b><button id="pickClose" aria-label="Đóng">✕</button></div>
+    <div id="pickGrid"></div>
+  </div>
+</div>
+
 <form id="lock" hidden autocomplete="off">
   <div class="lock-box">
     <div style="font-size:40px">🔒</div>
@@ -139,6 +158,8 @@
 </form>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="config.js"></script>
+<script src="styles.js"></script>
 <script>
 (() => {
   const stage = document.getElementById('stage');
@@ -171,6 +192,10 @@
     }
   }
 
+  /* ---------------- Kiểu (styles.js) ---------------- */
+  const STYLES = window.CGS_STYLES || [];
+  let style = STYLES.find(s => s.id === localStorage.getItem('cgs.style')) || STYLES[0];
+
   /* ---------------- Sizing ---------------- */
   const scene = document.createElement('canvas');
   let sceneInfo = { k: 1, ox: 0, h: 0 };
@@ -180,7 +205,11 @@
     W = Math.round(stage.clientWidth * DPR);
     H = Math.round(stage.clientHeight * DPR);
     cv.width = W; cv.height = H;
+    rebuildStyle();
+  }
+  function rebuildStyle() {
     buildScene();
+    prop = buildProp(style, 0.9 * DPR);
     initParticles();
   }
 
@@ -218,20 +247,49 @@
       s: u * (0.02 + Math.random() * 0.045),
       p: Math.random() * Math.PI * 2, sp: 1.5 + Math.random() * 3
     }));
-    snow = Array.from({ length: 90 }, () => newFlake(true));
+    snow = Array.from({ length: style.particles === 'confetti' ? 70 : 90 }, () => newFlake(true));
     trail = [];
   }
+  const CONF = ['#e53935', '#43a047', '#fdd835', '#1e88e5', '#ffffff', '#f2c14e'];
+  /* hạt bay theo kiểu: snow (tuyết + kim tuyến), gold (kim tuyến vàng), embers (tàn lửa bay lên), confetti (giấy màu) */
   function newFlake(anyY) {
-    return {
-      x: Math.random() * W, y: anyY ? Math.random() * H : -10,
+    const kind = style.particles || 'snow';
+    const f = {
+      kind, x: Math.random() * W, y: anyY ? Math.random() * H : -10,
       r: (1 + Math.random() * 2.6) * DPR, v: (0.4 + Math.random() * 1.1) * DPR,
-      p: Math.random() * 6.28, gold: Math.random() < 0.35
+      p: Math.random() * 6.28, gold: kind === 'gold' || (kind === 'snow' && Math.random() < 0.35)
     };
+    if (kind === 'embers') { f.y = anyY ? Math.random() * H : H + 10; f.v = -(0.5 + Math.random() * 1.2) * DPR; f.r *= 0.8; }
+    if (kind === 'confetti') { f.col = CONF[Math.floor(Math.random() * CONF.length)]; f.r = (3 + Math.random() * 3) * DPR; f.rot = Math.random() * 6.28; }
+    if (kind === 'gold') f.r *= 0.8;
+    return f;
+  }
+  function drawParticles(t) {
+    ctx.save();
+    for (const f of snow) {
+      f.y += f.v; f.x += Math.sin(t + f.p) * 0.4 * DPR;
+      if (f.y > H + 10 || f.y < -20) Object.assign(f, newFlake(false));
+      if (f.kind === 'confetti') {
+        ctx.globalAlpha = 0.9; ctx.fillStyle = f.col;
+        ctx.save(); ctx.translate(f.x, f.y); ctx.rotate(f.rot + t * 3 * (f.p > 3 ? 1 : -1));
+        ctx.fillRect(-f.r, -f.r * 0.45, f.r * 2, f.r * 0.9 * Math.abs(Math.cos(t * 4 + f.p)) + 1); ctx.restore();
+      } else if (f.kind === 'embers') {
+        ctx.globalAlpha = Math.max(0, Math.min(1, f.y / H)) * (0.6 + 0.4 * Math.sin(t * 9 + f.p));
+        ctx.fillStyle = f.p > 3 ? '#ffb347' : '#ff7a1f';
+        ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2); ctx.fill();
+      } else {
+        ctx.globalAlpha = f.kind === 'gold' ? 0.55 + 0.45 * Math.sin(t * 5 + f.p) : 0.85;
+        ctx.fillStyle = f.gold ? '#ffd877' : '#ffffff';
+        ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    ctx.restore();
   }
 
   /* ---------------- Nativity silhouette scene ---------------- */
   const INK = '#0a0f26';
   const GOLD = '#e8bd55';
+  const INK_GOLD = '#e3b64e';   // kiểu "Hang đá ánh vàng"
 
   function buildScene() {
     const k = Math.min(W / 1000, H * 0.34 / 300);
@@ -248,9 +306,9 @@
     g.addColorStop(1, 'rgba(4,8,30,.9)');
     c.fillStyle = g; c.fillRect(0, 0, W, sh);
 
-    c.shadowColor = 'rgba(255,196,90,.95)';
+    c.shadowColor = style.gold ? 'rgba(255,245,210,.95)' : 'rgba(255,196,90,.95)';
     c.shadowBlur = Math.max(4, 9 * k);
-    c.fillStyle = INK; c.strokeStyle = INK;
+    c.fillStyle = style.gold ? INK_GOLD : INK; c.strokeStyle = c.fillStyle;
     c.fillRect(0, 288 * k, W, sh);  // ground across full width
 
     c.save();
@@ -262,25 +320,55 @@
 
     drawNativity(c, false);
     c.restore();
-    buildMini();
   }
 
-  /* hang đá nhỏ đặt trên bàn tay: phần giữa cảnh (x 195..805), nền trong suốt */
-  const mini = document.createElement('canvas');
-  const MINI = { x0: 195, x1: 805, y0: 36, y1: 304, s: 0.9 };
-  function buildMini() {
-    const s = MINI.s * DPR;
-    mini.width = Math.ceil((MINI.x1 - MINI.x0) * s); mini.height = Math.ceil((MINI.y1 - MINI.y0) * s);
-    const c = mini.getContext('2d');
-    c.clearRect(0, 0, mini.width, mini.height);
-    c.save(); c.scale(s, s); c.translate(-MINI.x0, -MINI.y0);
-    // ụ đất nhỏ dưới hang đá
-    c.shadowColor = 'rgba(255,196,90,.95)'; c.shadowBlur = 10 * DPR;
+  /* ---------------- Vật của kiểu: ảnh đệm phần đứng yên ----------------
+     Hang đá (belem, vang): phần giữa cảnh x 195..805 → khung 610×268, gốc (195,36). */
+  const NATIVITY_BOX = { w: 610, h: 268, x0: 195, y0: 36, gy: 292, fx: 500, fy: 246 };
+  let prop = null;
+  const boxOf = st => st.nativity ? NATIVITY_BOX : { x0: 0, y0: 0, ...st.box };
+
+  function buildProp(st, ppu, blurScale = DPR) {
+    const box = boxOf(st);
+    const cvs = document.createElement('canvas');
+    cvs.width = Math.ceil(box.w * ppu); cvs.height = Math.ceil(box.h * ppu);
+    const c = cvs.getContext('2d');
+    c.save(); c.scale(ppu, ppu); c.translate(-box.x0, -box.y0);
+    if (st.nativity) {
+      c.shadowColor = st.gold ? 'rgba(255,245,210,.95)' : 'rgba(255,196,90,.95)'; c.shadowBlur = 10 * blurScale;
+      c.fillStyle = st.gold ? INK_GOLD : INK; c.strokeStyle = c.fillStyle;
+      c.beginPath(); c.ellipse(500, 292, 300, 12, 0, 0, Math.PI * 2); c.fill();   // ụ đất nhỏ
+      drawNativity(c, true);
+    } else if (st.draw) {
+      st.draw(c, P);
+    }
+    c.restore();
+    return { cvs, box };
+  }
+
+  /** hang đá thu nhỏ vẽ trong toạ độ đơn vị của kiểu khác (vd. trong quả cầu tuyết) */
+  function nativityAt(c, cx, ground, width) {
+    const u = width / 610;
+    c.save(); c.translate(cx - 305 * u, ground - 256 * u); c.scale(u, u); c.translate(-195, -36);
+    c.shadowColor = 'rgba(255,196,90,.9)'; c.shadowBlur = 6;
     c.fillStyle = INK; c.strokeStyle = INK;
-    c.beginPath(); c.ellipse(500, 292, 300, 12, 0, 0, Math.PI * 2); c.fill();
     drawNativity(c, true);
     c.restore();
   }
+  function starPath(c, x, y, R, r, n) {
+    c.beginPath();
+    for (let i = 0; i < n * 2; i++) {
+      const a = -Math.PI / 2 + i * Math.PI / n, d = i % 2 ? r : R;
+      c.lineTo(x + Math.cos(a) * d, y + Math.sin(a) * d);
+    }
+    c.closePath();
+  }
+  // công cụ cho styles.js
+  const P = {
+    INK: '#0a0f26', GOLD: '#e8bd55', star: starPath,
+    angel: (x, y, s, dir, flap) => drawAngel(x, y, s, dir, flap),
+    nativity: nativityAt
+  };
 
   function drawNativity(c, small) {
     // stable
@@ -416,8 +504,7 @@
     { cx: 0.74, ax: 0.20, cy: 0.16, ay: 0.08, sp: 0.27, ph: 4.0, sz: 0.75 }
   ];
 
-  function drawAngel(x, y, s, dir, flap) {
-    const c = ctx;
+  function drawAngel(x, y, s, dir, flap, c = ctx) {
     c.save(); c.translate(x, y); c.scale(s * dir, s);
     c.globalAlpha = 1;
 
@@ -534,13 +621,41 @@
     hintEl.classList.toggle('hide', !(fx.hand && landmarker && hasVideo && !hand.on && now - hand.lastOn > 2500));
   }
 
-  /** vị trí hang đá trên tay (px): khung ảnh + máng cỏ */
+  /** đặt vật của kiểu: tâm ngang cx, mặt đất groundY, rộng sw (px) → khung vẽ + điểm sáng chính */
+  function placeProp(cx, groundY, sw) {
+    const b = prop.box;
+    let u = sw / b.w;
+    if (b.h * u > H * 0.72) u = H * 0.72 / b.h;             // vật cao (cây thông…) không tràn màn hình
+    sw = b.w * u;
+    const left = cx - sw / 2, top = groundY - (b.gy - b.y0) * u;
+    return { left, top, sw, sh: b.h * u, u, mx: left + (b.fx - b.x0) * u, my: top + (b.fy - b.y0) * u, ground: groundY };
+  }
+  /** vật trên bàn tay: chân vật đặt ở giữa lòng bàn tay */
   function handScene() {
-    const sw = Math.min(hand.s * 3.1, W * 0.96), u = sw / (MINI.x1 - MINI.x0);
-    const sh = (MINI.y1 - MINI.y0) * u;
-    const groundY = hand.y + hand.s * 0.12;               // chân hang đá đặt ở giữa lòng bàn tay
-    const left = hand.x - sw / 2, top = groundY - (292 - MINI.y0) * u;
-    return { left, top, sw, sh, u, mx: left + (500 - MINI.x0) * u, my: top + (246 - MINI.y0) * u, ground: groundY };
+    return placeProp(hand.x, hand.y + hand.s * 0.12, Math.min(hand.s * (style.span || 1.8), W * 0.96));
+  }
+  /** vật ở giữa phía dưới khi chưa thấy tay (kiểu không phải hang đá) */
+  function bottomProp(textH) {
+    const b = prop.box, maxH = H * 0.36;
+    return placeProp(W / 2, H - textH - H * 0.015, Math.min(W * 0.72, maxH * b.w / b.h));
+  }
+  /** vẽ vật của kiểu tại vị trí ps với độ đậm a */
+  function drawProp(ps, a, t) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    drawSpark(ps.mx, ps.ground, ps.sw * 0.9, 0.5 * a);              // vầng sáng dưới chân vật
+    if (style.glow) drawSpark(ps.mx, ps.my, ps.sw * style.glow * 2, 0.75 * a);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = a;
+    ctx.drawImage(prop.cvs, ps.left, ps.top, ps.sw, ps.sh);
+    if (style.nativity) drawBaby(ps.mx, ps.my, ps.u, t);
+    if (style.live) {
+      ctx.save(); ctx.translate(ps.left, ps.top); ctx.scale(ps.u, ps.u); ctx.translate(-prop.box.x0, -prop.box.y0);
+      ctx.globalAlpha = a;
+      style.live(ctx, t, P);
+      ctx.restore();
+    }
+    ctx.restore();
   }
 
   function drawBaby(mx, my, k, t) {
@@ -604,10 +719,17 @@
       g.addColorStop(0, '#0b1240'); g.addColorStop(1, '#1d2a6b');
       ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
     }
-    // gentle night tint at the top
+    // màu trời phía trên + phủ màu / làm tối viền theo kiểu
+    const top = style.top || 'rgba(8,14,50,.45)';
     const tg = ctx.createLinearGradient(0, 0, 0, H * 0.45);
-    tg.addColorStop(0, 'rgba(8,14,50,.45)'); tg.addColorStop(1, 'rgba(8,14,50,0)');
+    tg.addColorStop(0, top); tg.addColorStop(1, top.replace(/[\d.]+\)$/, '0)'));
     ctx.fillStyle = tg; ctx.fillRect(0, 0, W, H * 0.45);
+    if (style.wash) { ctx.fillStyle = style.wash; ctx.fillRect(0, 0, W, H); }
+    if (style.vignette) {
+      const vg = ctx.createRadialGradient(W / 2, H * 0.45, Math.min(W, H) * 0.3, W / 2, H * 0.45, Math.max(W, H) * 0.75);
+      vg.addColorStop(0, 'rgba(10,4,0,0)'); vg.addColorStop(1, 'rgba(10,4,0,.6)');
+      ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
+    }
   }
 
   function render(ms) {
@@ -617,19 +739,12 @@
     updateHand(ms);
     const ha = hand.a > 0.02 ? hand.a : 0;
     const hs = ha ? handScene() : null;
-    const bottomA = fx.scene ? 1 - ha : 0;                    // hang đá dưới đáy mờ dần khi có bàn tay
+    const bottomA = fx.scene ? 1 - ha : 0;                    // cảnh dưới đáy mờ dần khi có bàn tay
+    const fs = Math.min(W * 0.085, H * 0.075);                // cỡ chữ tiêu đề
+    // cảnh khi chưa thấy tay: hang đá toàn cảnh, hoặc vật của kiểu đặt giữa phía dưới (trên dòng chữ)
+    const bp = !style.nativity && bottomA > 0.01 ? bottomProp(fx.text ? fs * 2.15 : 0) : null;
 
-    if (fx.snow) {
-      ctx.save();
-      for (const f of snow) {
-        f.y += f.v; f.x += Math.sin(t + f.p) * 0.4 * DPR;
-        if (f.y > H + 10) Object.assign(f, newFlake(false));
-        ctx.globalAlpha = 0.85;
-        ctx.fillStyle = f.gold ? '#ffd877' : '#ffffff';
-        ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2); ctx.fill();
-      }
-      ctx.restore();
-    }
+    if (fx.snow) drawParticles(t);
 
     if (fx.stars) {
       ctx.save(); ctx.globalCompositeOperation = 'lighter';
@@ -638,16 +753,20 @@
         drawSpark(s.x * W, s.y * H, s.s * (0.6 + 0.6 * a), a);
       }
       ctx.restore();
-      // ánh sao hướng về hang đá đang hiện (trên tay hoặc dưới đáy), chuyển mượt giữa hai chỗ
-      const k = sceneInfo.k, bx = sceneInfo.ox + 500 * k, by = H - sceneInfo.h + 245 * k;
-      let target = null;
-      if (hs && fx.scene) target = { x: bx + (hs.mx - bx) * ha, y: by + (hs.my - by) * ha, w: 140 * k + (hs.sw * 0.55 - 140 * k) * ha, a: 1 };
-      else if (hs) target = { x: hs.mx, y: hs.my, w: hs.sw * 0.55, a: ha };
-      else if (fx.scene) target = { x: bx, y: by, w: 140 * k, a: 1 };
-      bethlehem(t, target);
+      if (style.star !== false) {
+        // ánh sao hướng về vật đang hiện (trên tay hoặc dưới đáy), chuyển mượt giữa hai chỗ
+        const k = sceneInfo.k;
+        const base = style.nativity ? { x: sceneInfo.ox + 500 * k, y: H - sceneInfo.h + 245 * k, w: 140 * k }
+          : bp ? { x: bp.mx, y: bp.my, w: bp.sw * 0.5 } : null;
+        let target = null;
+        if (hs && base && fx.scene) target = { x: base.x + (hs.mx - base.x) * ha, y: base.y + (hs.my - base.y) * ha, w: base.w + (hs.sw * 0.5 - base.w) * ha, a: 1 };
+        else if (hs) target = { x: hs.mx, y: hs.my, w: hs.sw * 0.5, a: ha };
+        else if (base && fx.scene) target = { ...base, a: 1 };
+        bethlehem(t, target);
+      }
     }
 
-    if (bottomA > 0.01) {
+    if (bottomA > 0.01 && style.nativity) {
       ctx.globalAlpha = bottomA;
       const top = H - sceneInfo.h;
       ctx.drawImage(scene, 0, top);
@@ -655,18 +774,11 @@
       drawBaby(sceneInfo.ox + 500 * k, top + 246 * k, k, t);   // Chúa Hài Đồng phát sáng
       ctx.globalAlpha = 1;
     }
+    if (bp) drawProp(bp, bottomA, t);
 
     if (hs) {
-      ctx.save();
-      ctx.globalAlpha = ha;
-      ctx.globalCompositeOperation = 'lighter';
-      drawSpark(hs.mx, hs.ground, hs.sw * 0.9, 0.55 * ha);         // vầng sáng vàng dưới hang đá
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.globalAlpha = ha;
-      ctx.drawImage(mini, hs.left, hs.top, hs.sw, hs.sh);
-      drawBaby(hs.mx, hs.my, hs.u, t);
-      ctx.restore();
-      // vài đốm kim tuyến quanh hang đá
+      drawProp(hs, ha, t);
+      // vài đốm kim tuyến quanh vật
       ctx.save(); ctx.globalCompositeOperation = 'lighter';
       for (let i = 0; i < 6; i++) {
         const a = t * 0.8 + i * 1.047, r = hs.sw * (0.42 + 0.06 * Math.sin(t * 2 + i));
@@ -675,7 +787,7 @@
       ctx.restore();
     }
 
-    if (fx.angels) {
+    if (fx.angels && style.angels !== false) {
       const u = Math.min(W, H) / 520;
       angels.forEach((a, i) => {
         const ph = t * a.sp + a.ph;
@@ -692,8 +804,7 @@
     }
 
     if (fx.text) {
-      const fs = Math.min(W * 0.085, H * 0.075);
-      const y = H - sceneInfo.h * bottomA - fs * (0.25 + 0.3 * (1 - bottomA));
+      const y = style.nativity ? H - sceneInfo.h * bottomA - fs * (0.25 + 0.3 * (1 - bottomA)) : H - fs * 0.55;
       ctx.save();
       ctx.globalAlpha = 1; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
       ctx.font = `700 ${fs}px "Dancing Script", serif`;
@@ -701,9 +812,12 @@
       tg.addColorStop(0, '#fff6cf'); tg.addColorStop(1, '#e2a83a');
       ctx.shadowColor = 'rgba(0,0,0,.7)'; ctx.shadowBlur = fs * 0.18; ctx.shadowOffsetY = fs * 0.04;
       ctx.fillStyle = tg;
-      ctx.fillText('Mừng Chúa Giáng Sinh', W / 2, y);
+      // tiêu đề: thu cỡ cho vừa bề ngang
+      let tfs = fs;
+      if (ctx.measureText(style.title).width > W * 0.94) { tfs = fs * W * 0.94 / ctx.measureText(style.title).width; ctx.font = `700 ${tfs}px "Dancing Script", serif`; }
+      ctx.fillText(style.title, W / 2, y);
       // câu nhỏ: thu cỡ chữ cho vừa bề ngang (màn hình điện thoại dọc)
-      const sub = 'Vinh danh Thiên Chúa trên trời – Bình an dưới thế cho người thiện tâm';
+      const sub = style.sub;
       let ss = fs * 0.3;
       ctx.font = `500 ${ss}px "Be Vietnam Pro", sans-serif`;
       const sw = ctx.measureText(sub).width;
@@ -886,9 +1000,56 @@
     }
   });
   document.getElementById('flip').onclick = () => { facing = facing === 'user' ? 'environment' : 'user'; startCamera(); };
-  document.getElementById('full').onclick = () => {
-    if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.();
-  };
+  /* ---------------- Bảng chọn kiểu ---------------- */
+  const picker = document.getElementById('picker'), grid = document.getElementById('pickGrid');
+  function renderPreview(st) {
+    const PW = 240, PH = 180, c2 = document.createElement('canvas');
+    c2.width = PW; c2.height = PH;
+    const x = c2.getContext('2d');
+    const g = x.createLinearGradient(0, 0, 0, PH);
+    g.addColorStop(0, '#0b1240'); g.addColorStop(1, '#1d2a6b');
+    x.fillStyle = g; x.fillRect(0, 0, PW, PH);
+    if (st.top) { const tg = x.createLinearGradient(0, 0, 0, PH); tg.addColorStop(0, st.top); tg.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = tg; x.fillRect(0, 0, PW, PH); }
+    if (st.wash) { x.fillStyle = st.wash; x.fillRect(0, 0, PW, PH); }
+    const pr = buildProp(st, 0.5, 0.5), b = pr.box;
+    const u = Math.min(PW * 0.86 / b.w, PH * 0.84 / b.h);
+    const left = (PW - b.w * u) / 2, top = (PH - b.h * u) / 2;
+    x.drawImage(pr.cvs, left, top, b.w * u, b.h * u);
+    if (st.live) {   // phần chuyển động: vẽ 1 khung lên ảnh xem trước
+      x.save(); x.translate(left, top); x.scale(u, u); x.translate(-b.x0, -b.y0);
+      try { st.live(x, 1.2, { ...P, angel: (ax, ay, s, d, f) => drawAngel(ax, ay, s, d, f, x) }); } catch (e) { console.warn(e); }
+      x.restore();
+    }
+    if (st.nativity) {
+      x.fillStyle = '#fff4d6'; x.shadowColor = '#ffd56a'; x.shadowBlur = 8;
+      x.beginPath(); x.ellipse(left + (b.fx - b.x0) * u, top + (b.fy - b.y0) * u, 22 * u, 8.5 * u, 0, 0, Math.PI * 2); x.fill();
+    }
+    return c2;
+  }
+  function openPicker() {
+    if (!grid.childElementCount) {
+      STYLES.forEach(st => {
+        const b = document.createElement('button');
+        b.className = 'pcard'; b.dataset.id = st.id;
+        b.append(renderPreview(st));
+        const n = document.createElement('span'); n.textContent = st.icon + ' ' + st.name; b.append(n);
+        b.onclick = () => chooseStyle(st.id);
+        grid.append(b);
+      });
+    }
+    grid.querySelectorAll('.pcard').forEach(b => b.classList.toggle('sel', b.dataset.id === style.id));
+    picker.hidden = false;
+  }
+  function chooseStyle(id) {
+    style = STYLES.find(s => s.id === id) || STYLES[0];
+    try { localStorage.setItem('cgs.style', style.id); } catch (e) {}
+    rebuildStyle();
+    picker.hidden = true;
+  }
+  document.getElementById('pick').onclick = openPicker;
+  document.getElementById('pickClose').onclick = () => { picker.hidden = true; };
+  picker.addEventListener('click', e => { if (e.target === picker) picker.hidden = true; });
+  window.CGS_DEBUG.chooseStyle = chooseStyle;
   document.querySelectorAll('.chip').forEach(b => b.onclick = () => {
     fx[b.dataset.fx] = !fx[b.dataset.fx];
     b.classList.toggle('off', !fx[b.dataset.fx]);
